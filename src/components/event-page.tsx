@@ -1,6 +1,6 @@
 /** The event booking page. Rendered at "/" (homepage) and at /events/$eventId. */
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ChevronRight,
   ChevronDown,
@@ -8,44 +8,124 @@ import {
   CalendarDays,
   MapPin,
   Car,
-  CarTaxiFront,
   Footprints,
   Navigation,
   LogOut,
   Route as RouteIcon,
+  Minus,
+  Plus,
+  ShoppingCart,
 } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { TrustBadges } from "@/components/trust-badges";
-import { TravelMap } from "@/components/travel-map";
-import { BookingPanel, initialBooking, type BookingState } from "@/components/booking-panel";
-import { type Event, formatPrice, formatDayMonth, pudoRoute, recommendedParking, getProduct, routes } from "@/lib/tickets-data";
-import { summarise, toSearch, fixtureFor } from "@/lib/booking";
+import { ParkingMap } from "@/components/parking-map";
+import {
+  BookingPanel,
+  initialBooking,
+  pickProduct,
+  type BookingState,
+} from "@/components/booking-panel";
+import {
+  type Event,
+  areas,
+  getProduct,
+  formatPrice,
+  formatDayMonth,
+  parkingProducts,
+  recommendedZones,
+  routes,
+  productLabel,
+} from "@/lib/tickets-data";
+import { summarise, cartToSearch, sameLine, fixtureFor, type CartLine } from "@/lib/booking";
+import { scrollBehavior } from "@/lib/motion";
 
 export function EventPage({ event }: { event: Event }) {
   const navigate = useNavigate();
   const [booking, setBooking] = useState<BookingState>(initialBooking);
-  const [openFaq, setOpenFaq] = useState<number | null>(0);
+  // One line per car park per night, so several car parks or nights can be booked together.
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const cartCount = cart.reduce((n, l) => n + l.qty, 0);
 
   const summary = summarise(booking);
-  const ready = !!summary && !!booking.fixtureId;
+  const ready = !!summary && !!booking.fixtureId && !!booking.direction;
 
-  // What the map should emphasise, even before a product is chosen.
-  const recommended = booking.direction ? getProduct(recommendedParking(booking.direction, booking.blueBadge)[0]) : undefined;
+  // What the map should emphasise, even before a car park is chosen.
+  const focusArea =
+    summary?.product.area ??
+    (booking.parkingType === "onsite" || booking.vehicle === "campervan"
+      ? "onsite"
+      : booking.direction
+        ? recommendedZones(booking.direction, booking.origin?.lat)[0]
+        : null);
   const previewRoute =
-    summary?.route.id ??
-    (booking.direction
-      ? booking.service === "pudo"
-        ? pudoRoute(booking.direction)
-        : recommended && recommended.service === "parking"
-          ? recommended.route
-          : null
-      : null);
-  const previewZone = summary?.product.zone ?? (booking.service === "parking" ? recommended?.zone : null) ?? null;
+    summary?.route.id ?? (focusArea && focusArea !== "onsite" ? areas[focusArea].route : null);
+  const pickOnMap = (productId: string) => setBooking((b) => pickProduct(b, productId));
 
+  // Phones: the map sits below the steps and stays hidden until the customer asks for it.
+  const [mapOpen, setMapOpen] = useState(false);
+  const showMap = () => {
+    setMapOpen(true);
+    requestAnimationFrame(() =>
+      document
+        .getElementById("map-panel")
+        ?.scrollIntoView({ behavior: scrollBehavior(), block: "start" }),
+    );
+  };
+
+  // Same cart as the full-screen map: add the selection first, then carry on to checkout.
+  const cartLine = cart.find((l) => sameLine(l, booking)) ?? null;
+  const inCart = !!cartLine && cartLine.qty === booking.qty;
+  // Confirmation that drops down from the header cart, then clears itself.
+  const [notice, setNotice] = useState<{ id: number; updated: boolean; line: CartLine } | null>(
+    null,
+  );
+  const addToCart = () => {
+    if (!booking.productId) return;
+    const line: CartLine = {
+      fixtureId: booking.fixtureId,
+      direction: booking.direction,
+      productId: booking.productId,
+      qty: booking.qty,
+      badge: booking.blueBadge,
+    };
+    // Same car park and night replaces its line (a new count); anything else is added to the cart.
+    setCart((c) =>
+      c.some((l) => sameLine(l, line))
+        ? c.map((l) => (sameLine(l, line) ? line : l))
+        : [...c, line],
+    );
+    setNotice({ id: Date.now(), updated: !!cartLine, line });
+  };
+  // A car park added from the map before the night or direction was chosen takes them once they are.
+  useEffect(() => {
+    setCart((c) =>
+      c.some((l) => (!l.fixtureId && booking.fixtureId) || (!l.direction && booking.direction))
+        ? c.map((l) => ({
+            ...l,
+            fixtureId: l.fixtureId ?? booking.fixtureId,
+            direction: l.direction ?? booking.direction,
+          }))
+        : c,
+    );
+  }, [booking.fixtureId, booking.direction]);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(t);
+  }, [notice]);
+  const noticeProduct = notice ? getProduct(notice.line.productId) : undefined;
+  const noticeFixture = fixtureFor(notice?.line.fixtureId);
+
+  // Checkout takes everything in the cart, not just the car park on screen.
+  const canCheckout = cart.length > 0 && cart.every((l) => l.fixtureId && l.direction);
   const goCheckout = () => {
-    if (!ready) return;
-    navigate({ to: "/checkout/$eventId", params: { eventId: event.id }, search: toSearch(booking) });
+    if (!canCheckout) return;
+    navigate({
+      to: "/checkout/$eventId",
+      params: { eventId: event.id },
+      search: cartToSearch(cart),
+    });
   };
 
   const [title, subtitle] = event.name.split(" - ");
@@ -53,239 +133,373 @@ export function EventPage({ event }: { event: Event }) {
   const lastFixture = event.fixtures[event.fixtures.length - 1];
   const fixture = fixtureFor(booking.fixtureId);
 
-  const ctaLabel = !booking.service
-    ? "Choose Parking or PUDO"
-    : !booking.fixtureId
-      ? "Pick a date"
-      : !booking.direction
-        ? "Tell us where you're coming from"
-        : !booking.productId
-          ? booking.service === "parking"
-            ? "Choose a car park"
-            : "Choose a drop-off option"
-          : "Continue to checkout";
+  const ctaLabel = !booking.fixtureId
+    ? "Pick a date"
+    : !booking.direction
+      ? "Tell us where you're coming from"
+      : !booking.productId
+        ? "Choose a car park"
+        : inCart
+          ? "Continue to checkout"
+          : cartLine
+            ? "Update cart"
+            : "Add to cart";
+  const onCta = inCart ? goCheckout : addToCart;
+  const setQty = (qty: number) => setBooking((b) => ({ ...b, qty }));
+  const qtyNoun = booking.vehicle === "campervan" ? "campervan" : "vehicle";
 
   return (
     <div className="min-h-screen bg-surface pb-28 lg:pb-0">
-      <SiteHeader containerClassName="max-w-6xl px-4" cartCount={ready ? booking.qty : 0} />
+      <SiteHeader
+        containerClassName="max-w-7xl px-4"
+        cartCount={cartCount}
+        cartNotice={
+          notice && noticeProduct
+            ? {
+                id: notice.id,
+                title: notice.updated ? "Cart updated" : "Added to your cart",
+                detail: `${notice.line.qty} × ${noticeProduct.name}${noticeFixture ? ` · ${formatDayMonth(noticeFixture.date)}` : ""}`,
+                price: formatPrice(noticeProduct.price * notice.line.qty),
+                onCheckout: canCheckout ? goCheckout : undefined,
+                onClose: () => setNotice(null),
+              }
+            : null
+        }
+        onCartClick={canCheckout ? goCheckout : undefined}
+      />
 
-      {/* Hero */}
-      <section className="relative w-full overflow-hidden bg-black">
-        {/* Photo sits on the right; black on the left carries the text */}
-        <div className="absolute inset-y-0 right-0 w-full md:w-[62%] lg:w-[58%]">
-          <img
-            src={event.heroImage ?? event.image}
-            alt=""
-            width={1581}
-            height={1054}
-            className="size-full object-cover object-[center_25%]"
-          />
-          {/* Fade the photo's left edge into the black */}
-          <div className="absolute inset-0 hidden md:block bg-gradient-to-r from-black via-black/30 via-35% to-transparent" />
-          {/* Soft fade at the bottom where the planner card overlaps */}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent via-40% to-transparent" />
-          {/* On mobile the text sits over the photo, so darken it */}
-          <div className="absolute inset-0 md:hidden bg-black/60" />
-        </div>
-        <div className="relative z-10 max-w-6xl mx-auto px-4 pt-24 md:pt-32 pb-36 md:pb-48">
-          <div className="md:max-w-[46%] lg:max-w-[50%]">
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm font-medium uppercase tracking-wider text-white/85 mb-4">
-            <CalendarDays className="size-4 shrink-0" />
-            {formatDayMonth(firstFixture.date)} – {formatDayMonth(lastFixture.date)} 2027 · 6 nights
-            <MapPin className="size-4 shrink-0 ml-1" />
-            {event.venue}
-          </p>
-          <h1>
-            <span className="event-hero-title block">{title}</span>
-            <span className="block mt-2 text-lg sm:text-2xl font-bold tracking-tight text-white">
-              {subtitle} · Official Parking &amp; PUDO
-            </span>
-          </h1>
-          <p className="mt-3 max-w-xl text-sm sm:text-base leading-relaxed text-white/80">{event.tagline}</p>
+      <main>
+        {/* Hero */}
+        <section className="relative w-full overflow-hidden bg-black">
+          {/* Photo sits on the right; black on the left carries the text */}
+          <div className="absolute inset-y-0 right-0 w-full md:w-[62%] lg:w-[58%]">
+            <img
+              src={event.heroImage ?? event.image}
+              alt=""
+              width={1581}
+              height={1054}
+              // The hero photo is the page's largest paint: fetch it ahead of other images.
+              fetchPriority="high"
+              className="size-full object-cover object-[center_25%]"
+            />
+            {/* Fade the photo's left edge into the black */}
+            <div className="absolute inset-0 hidden md:block bg-gradient-to-r from-black via-black/30 via-35% to-transparent" />
+            {/* Soft fade at the bottom where the planner card overlaps */}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent via-40% to-transparent" />
+            {/* On mobile the text sits over the photo, so darken it */}
+            <div className="absolute inset-0 md:hidden bg-black/60" />
           </div>
-        </div>
-      </section>
-
-      {/* Journey planner: chooser + map across the full content width, overlapping the hero */}
-      <section className="relative z-20 -mt-24 md:-mt-36 px-4 max-w-6xl mx-auto" aria-labelledby="planner-title">
-        <div className="bg-white rounded-3xl border border-border shadow-[0_30px_80px_-30px_rgba(15,23,42,0.45)] overflow-clip grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-          {/* Chooser */}
-          <div className="p-6 sm:p-8 lg:p-10">
-            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-accent-blue mb-2">Plan your journey</p>
-            <h2 id="planner-title" className="text-2xl sm:text-3xl font-bold tracking-tight mb-1.5">
-              Book parking or PUDO
-            </h2>
-            <p className="text-sm text-muted-foreground mb-8">
-              Four quick choices and we&apos;ll put you on the route that gets you in and out fastest. One pass per
-              vehicle, per show date.
-            </p>
-            <BookingPanel fixtures={event.fixtures} state={booking} onChange={setBooking} />
+          <div className="relative z-10 max-w-7xl mx-auto px-4 pt-24 md:pt-32 pb-36 md:pb-48">
+            <div className="md:max-w-[46%] lg:max-w-[50%]">
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm font-medium uppercase tracking-wider text-white/85 mb-4">
+                <CalendarDays className="size-4 shrink-0" />
+                {formatDayMonth(firstFixture.date)} – {formatDayMonth(lastFixture.date)} 2027 · 6
+                nights
+                <MapPin className="size-4 shrink-0 ml-1" />
+                {event.venue}
+              </p>
+              <h1>
+                <span className="event-hero-title block">{title}</span>
+                <span className="block mt-2 text-lg sm:text-2xl font-bold tracking-tight text-white">
+                  {subtitle} · Official Parking
+                </span>
+              </h1>
+              <p className="mt-3 max-w-xl text-sm sm:text-base leading-relaxed text-white/80">
+                {event.tagline}
+              </p>
+            </div>
           </div>
+        </section>
 
-          {/* Map, route and total, pinned beside the chooser on desktop */}
-          <div className="bg-surface border-t lg:border-t-0 lg:border-l border-border p-6 sm:p-8 lg:p-10">
-            <div className="lg:sticky lg:top-24">
-              <div className="flex items-center justify-between gap-3 mb-3">
-                <h3 className="font-bold text-base flex items-center gap-2">
-                  <RouteIcon className="size-4 text-accent-blue" /> Your route to Knebworth
-                </h3>
-                {previewRoute && (
-                  <span
-                    className="text-[11px] font-bold uppercase tracking-wide text-white rounded-full px-2.5 py-1"
-                    style={{ background: routes[previewRoute].colour }}
-                  >
-                    {routes[previewRoute].name}
-                  </span>
-                )}
-              </div>
-              <TravelMap activeRoute={previewRoute} activeZone={previewZone} direction={booking.direction} />
+        {/* Journey planner: chooser + map across the full content width, overlapping the hero */}
+        <section
+          id="planner"
+          className="relative z-20 [.map-expanded_&]:z-[70] -mt-24 md:-mt-36 px-4 max-w-7xl mx-auto scroll-mt-20"
+          aria-labelledby="planner-title"
+        >
+          <div className="bg-white rounded-3xl border border-border shadow-[0_30px_80px_-30px_rgba(15,23,42,0.45)] overflow-clip grid grid-cols-1 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,28rem)_minmax(0,1fr)]">
+            {/* Chooser */}
+            <div className="p-6 sm:p-8">
+              <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-accent-blue mb-2">
+                Plan your journey
+              </p>
+              <h2
+                id="planner-title"
+                tabIndex={-1}
+                className="outline-none text-2xl sm:text-3xl font-bold tracking-tight mb-1.5"
+              >
+                Book your parking
+              </h2>
+              <p className="text-sm text-muted-foreground mb-8">
+                Three quick choices and we&apos;ll put you on the route that gets you in and out
+                fastest. One pass per vehicle, per show date.
+              </p>
+              <BookingPanel
+                fixtures={event.fixtures}
+                state={booking}
+                onChange={setBooking}
+                onShowMap={showMap}
+              />
+            </div>
 
-              {summary ? (
-                <div className="mt-5 rounded-2xl border border-border bg-white overflow-hidden">
-                  <div
-                    className="px-4 py-2.5 text-white text-sm font-semibold flex items-center gap-2"
-                    style={{ background: summary.route.colour }}
-                  >
-                    <Navigation className="size-4" />
-                    {summary.product.name}: follow the {summary.route.name}
+            {/* Map, route and total, pinned beside the chooser on desktop */}
+            <div
+              id="map-panel"
+              className={`${mapOpen ? "" : "hidden"} lg:block scroll-mt-20 bg-surface border-t lg:border-t-0 lg:border-l border-border p-4 sm:p-6`}
+            >
+              <div className="lg:sticky lg:top-20 flex flex-col gap-4 lg:h-[calc(100vh-6rem)] lg:min-h-[640px]">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div>
+                    <h3 className="font-bold text-base flex items-center gap-2">
+                      <RouteIcon className="size-4 text-accent-blue" /> Choose your car park on the
+                      map
+                    </h3>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {parkingProducts.length} car parks across Knebworth Park and three Stevenage
+                      zones. Click one to select it.
+                    </p>
                   </div>
-                  <div className="p-4 grid sm:grid-cols-3 gap-4">
-                    <RouteFact icon={<Navigation className="size-3.5" />} label="Arriving" text={summary.arrive} />
-                    <RouteFact
-                      icon={<Footprints className="size-3.5" />}
-                      label={summary.product.service === "parking" ? "Entry" : "Drop-off point"}
-                      text={summary.gate}
-                    />
-                    <RouteFact icon={<LogOut className="size-3.5" />} label="Leaving" text={summary.depart} />
-                  </div>
-                </div>
-              ) : (
-                <p className="mt-5 rounded-2xl border border-dashed border-border bg-white/60 px-4 py-3.5 text-sm text-muted-foreground">
-                  {booking.direction
-                    ? "Choose an option to see your arrival, entry and exit directions."
-                    : "Tell us where you're travelling from and your route will light up on the map."}
-                </p>
-              )}
-
-              {/* Total + CTA (desktop; smaller screens use the sticky bar) */}
-              <div className="hidden lg:flex items-center justify-between gap-6 mt-5 rounded-2xl bg-black text-white p-4 pl-5">
-                <div className="min-w-0">
-                  <p className="text-[11px] uppercase tracking-wider text-white/60 truncate">
-                    {summary && fixture
-                      ? `${booking.qty} × ${summary.product.name} · ${formatDayMonth(fixture.date)}`
-                      : "Parking from"}
-                  </p>
-                  <p className="text-2xl font-bold tabular-nums">
-                    {summary ? formatPrice(summary.subtotal) : formatPrice(15)}
-                  </p>
-                  {summary && summary.fee > 0 && (
-                    <p className="text-[11px] text-white/60">+ {formatPrice(summary.fee)} booking fee</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMapOpen(false);
+                      const title = document.getElementById("planner-title");
+                      title?.scrollIntoView({ behavior: scrollBehavior() });
+                      // The button is about to be hidden, so keep focus in the planner.
+                      title?.focus({ preventScroll: true });
+                    }}
+                    className="lg:hidden order-first w-full text-left text-sm font-semibold text-accent-blue cursor-pointer"
+                  >
+                    ← Back to the list
+                  </button>
+                  {previewRoute && (
+                    <span
+                      className="text-[11px] font-bold uppercase tracking-wide text-white rounded-full px-2.5 py-1"
+                      style={{ background: routes[previewRoute].colour }}
+                    >
+                      {routes[previewRoute].name}
+                    </span>
                   )}
                 </div>
-                <button
-                  onClick={goCheckout}
-                  disabled={!ready}
-                  className="shrink-0 bg-white text-black font-semibold px-5 py-3 rounded-xl hover:bg-white/90 transition flex items-center gap-1.5 disabled:bg-white/15 disabled:text-white/60 disabled:cursor-not-allowed text-sm"
-                >
-                  {ctaLabel}
-                  {ready && <ChevronRight className="size-4" />}
-                </button>
+                <ParkingMap
+                  className="h-[min(440px,60svh)] sm:h-[520px] lg:h-auto lg:flex-1 lg:min-h-[340px]"
+                  selectedId={booking.productId}
+                  focusArea={focusArea}
+                  direction={booking.direction}
+                  origin={booking.origin}
+                  blueBadge={booking.blueBadge}
+                  fixtureId={booking.fixtureId}
+                  onSelect={pickOnMap}
+                  qty={booking.qty}
+                  onQty={(qty) => setBooking((b) => ({ ...b, qty }))}
+                  maxQty={MAX_QTY}
+                  onAddToCart={addToCart}
+                  cart={cartLine}
+                  nextLabel={
+                    !booking.fixtureId
+                      ? "Next: pick a show date"
+                      : !booking.direction
+                        ? "Next: where you're coming from"
+                        : "Continue to checkout"
+                  }
+                  onNext={() => {
+                    const step = !booking.fixtureId
+                      ? "step-night"
+                      : !booking.direction
+                        ? "step-from"
+                        : null;
+                    if (!step) return goCheckout();
+                    requestAnimationFrame(() =>
+                      document
+                        .getElementById(step)
+                        ?.scrollIntoView({ behavior: scrollBehavior(), block: "start" }),
+                    );
+                  }}
+                />
+
+                {summary ? (
+                  <details className="group rounded-2xl border border-border bg-white overflow-hidden shrink-0">
+                    <summary
+                      className="list-none cursor-pointer px-4 py-2.5 text-white text-sm font-semibold flex items-center gap-2"
+                      style={{ background: summary.route.colour }}
+                    >
+                      <Navigation className="size-4 shrink-0" />
+                      <span className="flex-1 min-w-0 truncate">
+                        {summary.product.name}: follow the {summary.route.name}
+                      </span>
+                      <span className="text-xs font-medium text-white/80 shrink-0">
+                        <span className="group-open:hidden">Show directions</span>
+                        <span className="hidden group-open:inline">Hide</span>
+                      </span>
+                      <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" />
+                    </summary>
+                    <div className="p-3.5 grid sm:grid-cols-3 gap-4 max-h-56 overflow-y-auto">
+                      <RouteFact
+                        icon={<Navigation className="size-3.5" />}
+                        label="Arriving"
+                        text={summary.arrive}
+                      />
+                      <RouteFact
+                        icon={<Footprints className="size-3.5" />}
+                        label="Entry"
+                        text={summary.gate}
+                      />
+                      <RouteFact
+                        icon={<LogOut className="size-3.5" />}
+                        label="Leaving"
+                        text={summary.depart}
+                      />
+                    </div>
+                  </details>
+                ) : (
+                  <p className="shrink-0 rounded-2xl border border-dashed border-border bg-white/60 px-4 py-3 text-sm text-muted-foreground">
+                    {booking.direction
+                      ? "Choose a car park to see your arrival, entry and exit directions."
+                      : "Tell us where you're travelling from and we'll highlight the zone on your route."}
+                  </p>
+                )}
+
+                {/* Total + CTA (desktop; smaller screens use the sticky bar) */}
+                <div className="hidden lg:flex shrink-0 items-center gap-4 rounded-2xl bg-black text-white p-4 pl-5">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] uppercase tracking-wider text-white/60 truncate">
+                      {summary && fixture
+                        ? `${booking.qty} × ${summary.product.name} · ${formatDayMonth(fixture.date)}`
+                        : "Parking from"}
+                    </p>
+                    <p className="text-2xl font-bold tabular-nums">
+                      {summary ? formatPrice(summary.subtotal) : formatPrice(15)}
+                    </p>
+                    {summary && summary.fee > 0 && (
+                      <p className="text-[11px] text-white/60">
+                        + {formatPrice(summary.fee)} booking fee
+                      </p>
+                    )}
+                  </div>
+                  {ready && (
+                    <QtyStepper qty={booking.qty} onQty={setQty} noun={qtyNoun} tone="dark" />
+                  )}
+                  <button
+                    type="button"
+                    onClick={onCta}
+                    disabled={!ready}
+                    className="shrink-0 bg-white text-black font-semibold px-5 py-3 rounded-xl hover:bg-white/90 transition flex items-center gap-1.5 disabled:bg-white/15 disabled:text-white/60 disabled:cursor-not-allowed text-sm"
+                  >
+                    {ready && !inCart && <ShoppingCart className="size-4" />}
+                    {ctaLabel}
+                    {ready && inCart && <ChevronRight className="size-4" />}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Supporting content */}
-      <section className="px-4 max-w-6xl mx-auto pt-14 md:pt-20">
-        <div className="grid sm:grid-cols-2 gap-4 mb-12">
-          <ServiceExplainer
-            icon={<Car className="size-5" />}
-            title="Parking"
-            text="On-site car parks (Red, Green, White and Accessible) plus off-site Park & Walk in Stevenage (Purple, Grey). Each has its own route and gate."
-          />
-          <ServiceExplainer
-            icon={<CarTaxiFront className="size-5" />}
-            title="Pick Up / Drop Off"
-            text="Taxis at Gunnels Wood Road. Private hire and friends & family at 9 Yards Retail Park. All off-site in Stevenage, with a signed walk to the venue."
-          />
-        </div>
+        {/* Supporting content */}
+        <section className="px-4 max-w-7xl mx-auto pt-14 md:pt-20">
+          <div className="mb-12">
+            <ServiceExplainer
+              icon={<Car className="size-5" />}
+              title="Parking"
+              text="On-site car parks at Knebworth Park (Red, Green and Accessible, plus White with campervan pitches on Saturdays only), and Park & Walk across three Stevenage zones: Blue (north and town centre), Purple (east, Fairlands Valley) and Pink (south, Shephall and Bedwell). Each has its own signed approach."
+            />
+          </div>
 
-        <div className="grid lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-10 mb-12">
-          <div>
-            <h2 className="font-bold text-xl mb-3">About parking at Knebworth &apos;27</h2>
-            <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-line mb-8">{event.description}</p>
-            <div className="flex flex-col divide-y divide-border sm:grid sm:grid-cols-3 sm:gap-4 sm:divide-y-0 py-2 sm:py-6 border border-border bg-white rounded-xl px-5">
-              <Fact label="Show dates" value="11–12, 18–19, 25–26 Sep" />
-              <Fact label="Car parks open" value="12:00 (TBC)" />
-              <Fact label="Egress target" value="2.5 hours" />
+          <div className="grid lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-10 mb-12">
+            <div>
+              <h2 className="font-bold text-xl mb-3">About parking at Knebworth &apos;27</h2>
+              <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-line mb-8">
+                {event.description}
+              </p>
+              <div className="flex flex-col divide-y divide-border sm:grid sm:grid-cols-3 sm:gap-4 sm:divide-y-0 py-2 sm:py-6 border border-border bg-white rounded-xl px-5">
+                <Fact label="Show dates" value="11–12, 18–19, 25–26 Sep" />
+                <Fact label="Car parks open" value="12:00 (TBC)" />
+                <Fact label="Egress target" value="2.5 hours" />
+              </div>
+            </div>
+            <div className="bg-warning/10 border border-warning/30 rounded-2xl p-6 self-start">
+              <h2 className="font-semibold text-base mb-3 flex items-center gap-2">
+                <AlertTriangle className="size-4 text-warning shrink-0" />
+                Important information
+              </h2>
+              <ul className="text-sm text-muted-foreground space-y-2 list-disc pl-5">
+                <li>Pre-booked only. There is no pay-on-the-day parking at the venue.</li>
+                <li>
+                  Controlled Parking Zones will operate on residential streets. Unbooked vehicles
+                  will be turned away or fined.
+                </li>
+                <li>
+                  On show days the A1(M) J7 roundabout serves the venue only, with no through access
+                  to Stevenage.
+                </li>
+                <li>
+                  Follow the signed route for the car park on your pass, even if your sat-nav
+                  suggests another road.
+                </li>
+              </ul>
             </div>
           </div>
-          <div className="bg-warning/10 border border-warning/30 rounded-2xl p-6 self-start">
-            <h2 className="font-semibold text-base mb-3 flex items-center gap-2">
-              <AlertTriangle className="size-4 text-warning shrink-0" />
-              Important information
+
+          <div className="max-w-3xl">
+            <h2 id="faq-title" className="font-bold text-xl mb-3">
+              Frequently asked
             </h2>
-            <ul className="text-sm text-muted-foreground space-y-2 list-disc pl-5">
-              <li>Pre-booked only. There is no pay-on-the-day parking or drop-off at the venue.</li>
-              <li>Controlled Parking Zones will operate on residential streets. Unbooked vehicles will be turned away or fined.</li>
-              <li>No taxis, private hire or drop-offs are permitted on site. All PUDO is in Stevenage.</li>
-              <li>On show days the A1(M) J7 roundabout serves the venue only, with no through access to Stevenage.</li>
-              <li>Follow the signed route for the car park on your pass, even if your sat-nav suggests another road.</li>
-            </ul>
-          </div>
-        </div>
-
-        <div className="max-w-3xl">
-          <h2 className="font-bold text-xl mb-3">Frequently asked</h2>
-          <div className="border-y border-border divide-y divide-border mb-8">
-            {event.faq.map((f: { q: string; a: string }, i: number) => {
-              const open = openFaq === i;
-              return (
-                <div key={i}>
-                  <button
-                    onClick={() => setOpenFaq(open ? null : i)}
-                    className="w-full flex items-center justify-between py-4 text-left cursor-pointer"
-                  >
-                    <span className="font-medium text-sm">{f.q}</span>
+            {/* Native <details> disclosures: keyboard and screen reader support built in, and
+              closed answers still turn up in find-in-page. */}
+            <div
+              role="group"
+              aria-labelledby="faq-title"
+              className="border-y border-border divide-y divide-border mb-8"
+            >
+              {event.faq.map((f: { q: string; a: string }, i: number) => (
+                <details key={i} className="group" open={i === 0 || undefined}>
+                  <summary className="list-none [&::-webkit-details-marker]:hidden flex items-center gap-2 py-4 text-left cursor-pointer">
                     <ChevronDown
-                      className={`size-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
+                      aria-hidden
+                      className="size-4 shrink-0 text-muted-foreground -rotate-90 group-open:rotate-0 motion-safe:transition-transform"
                     />
-                  </button>
-                  {open && <p className="text-sm text-muted-foreground pb-4 max-w-prose">{f.a}</p>}
-                </div>
-              );
-            })}
-          </div>
+                    <span className="font-medium text-sm">{f.q}</span>
+                  </summary>
+                  <p className="text-sm text-muted-foreground pb-4 pl-6 max-w-prose">{f.a}</p>
+                </details>
+              ))}
+            </div>
 
-          <details className="border border-border rounded-xl p-4 bg-white">
-            <summary className="font-medium text-sm cursor-pointer">Terms & conditions</summary>
-            <p className="text-sm text-muted-foreground mt-3 leading-relaxed">{event.terms}</p>
-          </details>
-        </div>
-      </section>
+            <details className="border border-border rounded-xl p-4 bg-white">
+              <summary className="font-medium text-sm cursor-pointer">Terms & conditions</summary>
+              <p className="text-sm text-muted-foreground mt-3 leading-relaxed">{event.terms}</p>
+            </details>
+          </div>
+        </section>
+      </main>
 
       <TrustBadges className="mt-16 bg-white" />
-      <SiteFooter containerClassName="max-w-6xl px-4" />
+      <SiteFooter containerClassName="max-w-7xl px-4" />
 
       {/* Mobile / tablet sticky CTA */}
       <div className="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t border-border px-4 py-3 z-40 shadow-2xl">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[10px] uppercase font-medium text-muted-foreground tracking-wider">
-              {summary ? summary.product.name : "Parking from"}
+        <div className="flex items-center justify-between gap-2.5">
+          {/* The price block gives way first: long car park names truncate, the button never wraps. */}
+          <div className={`${ready ? "min-w-[4.75rem] flex-1" : "shrink-0"}`}>
+            <p className="truncate text-[10px] uppercase font-medium text-muted-foreground tracking-wider">
+              {summary ? productLabel(summary.product) : "Parking from"}
             </p>
-            <p className="text-xl font-bold text-accent-blue">
+            <p className="text-xl font-bold text-accent-blue tabular-nums whitespace-nowrap">
               {summary ? formatPrice(summary.subtotal) : formatPrice(15)}
             </p>
           </div>
+          {ready && <QtyStepper qty={booking.qty} onQty={setQty} noun={qtyNoun} tone="light" />}
           <button
-            onClick={goCheckout}
+            type="button"
+            onClick={onCta}
             disabled={!ready}
-            className="flex-1 bg-accent-blue text-white font-semibold py-3 rounded-xl disabled:opacity-40 flex items-center justify-center gap-1.5 text-sm"
+            className={`${ready ? "shrink-0 whitespace-nowrap px-3 min-[360px]:px-4" : "flex-1 min-w-0 px-3 text-center leading-tight"} min-h-12 bg-accent-blue text-white font-semibold py-2.5 rounded-xl disabled:opacity-40 flex items-center justify-center gap-1.5 text-sm`}
           >
-            {ready ? "Continue" : ctaLabel}
-            {ready && <ChevronRight className="size-4" />}
+            {ready && !inCart && (
+              <ShoppingCart className="hidden min-[360px]:block size-4 shrink-0" />
+            )}
+            {ready && inCart ? "Checkout" : ctaLabel}
+            {ready && inCart && <ChevronRight className="size-4 shrink-0" />}
           </button>
         </div>
       </div>
@@ -293,7 +507,65 @@ export function EventPage({ event }: { event: Event }) {
   );
 }
 
-function ServiceExplainer({ icon, title, text }: { icon: React.ReactNode; title: string; text: string }) {
+/** Most passes one customer can book for a night. */
+const MAX_QTY = 4;
+
+/** Number of vehicles, sitting beside the CTA (same pairing as the full-screen map). */
+function QtyStepper({
+  qty,
+  onQty,
+  noun,
+  tone,
+}: {
+  qty: number;
+  onQty: (qty: number) => void;
+  noun: string;
+  tone: "dark" | "light";
+}) {
+  const btn =
+    tone === "dark"
+      ? "border-white/30 text-white hover:border-white"
+      : "border-slate-300 bg-white hover:border-accent-blue";
+  return (
+    <div
+      className="flex items-center gap-1.5 shrink-0"
+      role="group"
+      aria-label={`Number of ${noun}s`}
+    >
+      <button
+        type="button"
+        onClick={() => onQty(Math.max(1, qty - 1))}
+        disabled={qty <= 1}
+        className={`size-8 border rounded-full grid place-items-center disabled:opacity-30 transition-colors cursor-pointer disabled:cursor-not-allowed ${btn}`}
+        aria-label={`Remove ${noun}`}
+      >
+        <Minus className="size-3.5" />
+      </button>
+      <span className="w-6 text-center font-bold tabular-nums text-base" aria-live="polite">
+        {qty}
+      </span>
+      <button
+        type="button"
+        onClick={() => onQty(Math.min(MAX_QTY, qty + 1))}
+        disabled={qty >= MAX_QTY}
+        className={`size-8 border rounded-full grid place-items-center disabled:opacity-30 transition-colors cursor-pointer disabled:cursor-not-allowed ${btn}`}
+        aria-label={`Add ${noun}`}
+      >
+        <Plus className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
+function ServiceExplainer({
+  icon,
+  title,
+  text,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  text: string;
+}) {
   return (
     <div className="rounded-2xl border border-border p-5 bg-white">
       <div className="flex items-center gap-2 mb-2 text-accent-blue">
@@ -320,7 +592,9 @@ function RouteFact({ icon, label, text }: { icon: React.ReactNode; label: string
 function Fact({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between gap-4 py-3 sm:block sm:py-0">
-      <p className="text-[10px] uppercase font-medium text-muted-foreground tracking-wider sm:mb-1">{label}</p>
+      <p className="text-[10px] uppercase font-medium text-muted-foreground tracking-wider sm:mb-1">
+        {label}
+      </p>
       <p className="text-base font-semibold text-right sm:text-left">{value}</p>
     </div>
   );

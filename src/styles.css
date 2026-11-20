@@ -1,11 +1,10 @@
+/* Google Fonts (Inter, Bebas Neue) load from <link> tags in src/routes/__root.tsx, in parallel
+   with this file, rather than through a chain of CSS @imports. */
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
-
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap");
-@import url("https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap");
 
 @font-face {
   font-family: "Franchise Free";
@@ -197,4 +196,101 @@
   letter-spacing: 0.015em;
   color: #ffffff;
   text-shadow: 0 2px 20px rgba(0, 0, 0, 0.5);
+}
+
+/* ---------- Parking map (Leaflet) ---------- */
+.leaflet-container {
+  font-family: inherit;
+}
+.pm-tip {
+  font-size: 12px;
+  line-height: 1.35;
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+.pm-label {
+  background: rgba(255, 255, 255, 0.92);
+  border: 0;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+}
+.pm-label::before {
+  display: none;
+}
+.pm-zone-label span,
+.pm-venue span,
+.pm-approach span {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  white-space: nowrap;
+  border-radius: 999px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.pm-zone-label span {
+  color: #fff;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 3px 10px;
+  margin-top: -6px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+.pm-venue span {
+  background: #0f172a;
+  color: #fff;
+  font-size: 11px;
+  padding: 4px 10px;
+  transform: translate(-50%, -50%);
+}
+.pm-approach span {
+  background: #fff;
+  color: #475569;
+  border: 1px solid rgba(15, 23, 42, 0.15);
+  font-size: 10.5px;
+  padding: 3px 8px;
+  transform: translate(-50%, -50%);
+  opacity: 0.85;
+}
+.pm-approach.is-on span {
+  background: #0f172a;
+  color: #fff;
+  opacity: 1;
+  font-size: 12px;
+  padding: 5px 11px;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.35);
+}
+
+/* Approach route: white dashes flowing along the coloured line */
+.pm-flow {
+  animation: pm-flow 0.9s linear infinite;
+}
+@keyframes pm-flow {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pm-flow {
+    animation: none;
+  }
+}
+.pm-route-end span {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.35);
+}
+
+/* On-site car park dots: dark halo so they read on green parkland and satellite imagery. */
+.leaflet-container path.pm-dot {
+  filter: drop-shadow(0 0 1.5px rgb(0 0 0 / 0.55)) drop-shadow(0 1px 3px rgb(0 0 0 / 0.35));
 }

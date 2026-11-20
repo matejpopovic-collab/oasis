@@ -11,15 +11,15 @@ export const Route = createFileRoute("/events/$eventId")({
   head: ({ loaderData }) => ({
     meta: loaderData
       ? [
-          { title: `Parking & PUDO: ${loaderData.event.name}` },
+          { title: `Parking: ${loaderData.event.name}` },
           { name: "description", content: loaderData.event.tagline },
-          { property: "og:title", content: `Parking & PUDO: ${loaderData.event.name}` },
+          { property: "og:title", content: `Parking: ${loaderData.event.name}` },
           { property: "og:description", content: loaderData.event.tagline },
         ]
       : [],
   }),
   component: EventRoute,
-  errorComponent: ({ error }) => <div className="p-8">{error.message}</div>,
+  errorComponent: ({ error }) => <div className="p-8">{error instanceof Error ? error.message : String(error)}</div>,
   notFoundComponent: () => (
     <div className="min-h-screen grid place-items-center">
       <div className="text-center">

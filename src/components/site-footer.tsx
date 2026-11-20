@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { Wordmark } from "@/components/site-header";
 
 export function SiteFooter({
@@ -14,12 +15,12 @@ export function SiteFooter({
             <Wordmark small />
           </div>
           <p className="text-sm text-white/60 max-w-xs">
-            Official pre-booked parking and Pick Up / Drop Off for Oasis Live &apos;27 at Knebworth Park.
+            Official pre-booked parking for Oasis Live &apos;27 at Knebworth Park.
           </p>
         </div>
         <div className="flex gap-16">
           <div>
-            <h4 className="font-bold text-sm mb-4 text-white">Travel</h4>
+            <h2 className="font-bold text-sm mb-4 text-white">Travel</h2>
             <ul className="space-y-2 text-sm text-white/60">
               <li>Travel &amp; Transport Plan</li>
               <li>Walking routes</li>
@@ -27,8 +28,13 @@ export function SiteFooter({
             </ul>
           </div>
           <div>
-            <h4 className="font-bold text-sm mb-4 text-white">Support</h4>
+            <h2 className="font-bold text-sm mb-4 text-white">Support</h2>
             <ul className="space-y-2 text-sm text-white/60">
+              <li>
+                <Link to="/manage" className="hover:text-white transition-colors">
+                  Manage booking
+                </Link>
+              </li>
               <li>Help Centre</li>
               <li>Terms of Service</li>
               <li>Privacy Policy</li>

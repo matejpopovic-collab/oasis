@@ -1,4 +1,4 @@
-import type { DirectionId } from "@/lib/tickets-data";
+import { getProduct, VENUE_LATLNG, type DirectionId } from "@/lib/tickets-data";
 
 /*
  * Postcode / town lookup and distance helpers.
@@ -17,25 +17,7 @@ export type Origin = LatLng & {
 };
 
 /** Knebworth Park arena (approx.). */
-export const VENUE: LatLng = { lat: 51.8735, lng: -0.2135 };
-
-/**
- * Approximate car-park locations. PLACEHOLDERS: replace with surveyed
- * coordinates from the Transport & Travel Plan before launch.
- */
-export const CAR_PARK_COORDS: Record<string, LatLng> = {
-  red: { lat: 51.8795, lng: -0.2125 },
-  green: { lat: 51.8675, lng: -0.2135 },
-  white: { lat: 51.8745, lng: -0.2285 },
-  campervan: { lat: 51.8765, lng: -0.2305 },
-  accessible: { lat: 51.8705, lng: -0.2225 },
-  purple: { lat: 51.8965, lng: -0.1775 },
-  grey: { lat: 51.9025, lng: -0.2025 },
-  // PUDO
-  taxi: { lat: 51.8985, lng: -0.2105 },
-  "private-hire": { lat: 51.8935, lng: -0.2075 },
-  family: { lat: 51.8935, lng: -0.2075 },
-};
+export const VENUE: LatLng = VENUE_LATLNG;
 
 const toRad = (d: number) => (d * Math.PI) / 180;
 
@@ -79,8 +61,8 @@ export function directionFrom(origin: LatLng): DirectionId {
 }
 
 export function milesTo(origin: LatLng, productId: string): number | null {
-  const c = CAR_PARK_COORDS[productId];
-  return c ? milesBetween(origin, c) : null;
+  const p = getProduct(productId);
+  return p ? milesBetween(origin, { lat: p.centre[0], lng: p.centre[1] }) : null;
 }
 
 export const formatMiles = (m: number) => (m < 10 ? `${m.toFixed(1)} mi` : `${Math.round(m)} mi`);

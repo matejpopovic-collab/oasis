@@ -31,8 +31,6 @@ dist-ssr
 *.sln
 *.sw?
 
-# Lovable project marker
-.lovable/
 
 # Local agent settings
 .claude/
