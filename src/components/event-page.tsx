@@ -22,6 +22,7 @@ import { TrustBadges } from "@/components/trust-badges";
 import { ParkingMap } from "@/components/parking-map";
 import {
   BookingPanel,
+  TripPicker,
   initialBooking,
   pickProduct,
   type BookingState,
@@ -39,6 +40,11 @@ import {
 } from "@/lib/tickets-data";
 import { summarise, cartToSearch, sameLine, fixtureFor, type CartLine } from "@/lib/booking";
 import { scrollBehavior } from "@/lib/motion";
+import { SHOW_ARRIVAL_SLOTS, slotFits, type SlotId } from "@/lib/arrival-slots";
+import { ArrivalSlotPicker } from "@/components/arrival-slot-picker";
+
+/** Cheapest car park, for the "Parking from" label. */
+const LOWEST_PRICE = Math.min(...parkingProducts.map((p) => p.price));
 
 export function EventPage({ event }: { event: Event }) {
   const navigate = useNavigate();
@@ -48,7 +54,10 @@ export function EventPage({ event }: { event: Event }) {
   const cartCount = cart.reduce((n, l) => n + l.qty, 0);
 
   const summary = summarise(booking);
-  const ready = !!summary && !!booking.fixtureId && !!booking.direction;
+  /** Night, direction and car park chosen: the arrival time is all that's left. */
+  const chosen = !!summary && !!booking.fixtureId && !!booking.direction;
+  const ready = chosen && (!SHOW_ARRIVAL_SLOTS || !!booking.slot);
+  const setSlot = (slot: SlotId) => setBooking((b) => ({ ...b, slot }));
 
   // What the map should emphasise, even before a car park is chosen.
   const focusArea =
@@ -75,7 +84,7 @@ export function EventPage({ event }: { event: Event }) {
 
   // Same cart as the full-screen map: add the selection first, then carry on to checkout.
   const cartLine = cart.find((l) => sameLine(l, booking)) ?? null;
-  const inCart = !!cartLine && cartLine.qty === booking.qty;
+  const inCart = !!cartLine && cartLine.qty === booking.qty && cartLine.slot === booking.slot;
   // Confirmation that drops down from the header cart, then clears itself.
   const [notice, setNotice] = useState<{ id: number; updated: boolean; line: CartLine } | null>(
     null,
@@ -88,6 +97,7 @@ export function EventPage({ event }: { event: Event }) {
       productId: booking.productId,
       qty: booking.qty,
       badge: booking.blueBadge,
+      slot: booking.slot,
     };
     // Same car park and night replaces its line (a new count); anything else is added to the cart.
     setCart((c) =>
@@ -118,7 +128,9 @@ export function EventPage({ event }: { event: Event }) {
   const noticeFixture = fixtureFor(notice?.line.fixtureId);
 
   // Checkout takes everything in the cart, not just the car park on screen.
-  const canCheckout = cart.length > 0 && cart.every((l) => l.fixtureId && l.direction);
+  const canCheckout =
+    cart.length > 0 &&
+    cart.every((l) => l.fixtureId && l.direction && (!SHOW_ARRIVAL_SLOTS || l.slot));
   const goCheckout = () => {
     if (!canCheckout) return;
     navigate({
@@ -139,13 +151,22 @@ export function EventPage({ event }: { event: Event }) {
       ? "Tell us where you're coming from"
       : !booking.productId
         ? "Choose a car park"
-        : inCart
-          ? "Continue to checkout"
-          : cartLine
-            ? "Update cart"
-            : "Add to cart";
+        : SHOW_ARRIVAL_SLOTS && !booking.slot
+          ? "Choose an arrival time"
+          : inCart
+            ? "Continue to checkout"
+            : cartLine
+              ? "Update cart"
+              : "Add to cart";
   const onCta = inCart ? goCheckout : addToCart;
-  const setQty = (qty: number) => setBooking((b) => ({ ...b, qty }));
+  // More vehicles than a slot has left means picking the time again.
+  const setQty = (qty: number) =>
+    setBooking((b) => ({
+      ...b,
+      qty,
+      slot:
+        b.slot && b.productId && !slotFits(b.productId, b.fixtureId, b.slot, qty) ? null : b.slot,
+    }));
   const qtyNoun = booking.vehicle === "campervan" ? "campervan" : "vehicle";
 
   return (
@@ -291,10 +312,15 @@ export function EventPage({ event }: { event: Event }) {
                   fixtureId={booking.fixtureId}
                   onSelect={pickOnMap}
                   qty={booking.qty}
-                  onQty={(qty) => setBooking((b) => ({ ...b, qty }))}
+                  onQty={setQty}
                   maxQty={MAX_QTY}
                   onAddToCart={addToCart}
                   cart={cartLine}
+                  slot={booking.slot}
+                  onSlot={SHOW_ARRIVAL_SLOTS ? setSlot : undefined}
+                  trip={
+                    <TripPicker fixtures={event.fixtures} state={booking} onChange={setBooking} />
+                  }
                   nextLabel={
                     !booking.fixtureId
                       ? "Next: pick a show date"
@@ -360,35 +386,49 @@ export function EventPage({ event }: { event: Event }) {
                 )}
 
                 {/* Total + CTA (desktop; smaller screens use the sticky bar) */}
-                <div className="hidden lg:flex shrink-0 items-center gap-4 rounded-2xl bg-black text-white p-4 pl-5">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[11px] uppercase tracking-wider text-white/60 truncate">
-                      {summary && fixture
-                        ? `${booking.qty} × ${summary.product.name} · ${formatDayMonth(fixture.date)}`
-                        : "Parking from"}
-                    </p>
-                    <p className="text-2xl font-bold tabular-nums">
-                      {summary ? formatPrice(summary.subtotal) : formatPrice(15)}
-                    </p>
-                    {summary && summary.fee > 0 && (
-                      <p className="text-[11px] text-white/60">
-                        + {formatPrice(summary.fee)} booking fee
-                      </p>
-                    )}
-                  </div>
-                  {ready && (
-                    <QtyStepper qty={booking.qty} onQty={setQty} noun={qtyNoun} tone="dark" />
+                <div className="hidden lg:block shrink-0 rounded-2xl bg-black text-white p-4 pl-5">
+                  {SHOW_ARRIVAL_SLOTS && chosen && summary && (
+                    <div className="pb-3.5 mb-3.5 border-b border-white/15">
+                      <ArrivalSlotPicker
+                        tone="dark"
+                        productId={summary.product.id}
+                        fixtureId={booking.fixtureId}
+                        qty={booking.qty}
+                        value={booking.slot}
+                        onPick={setSlot}
+                      />
+                    </div>
                   )}
-                  <button
-                    type="button"
-                    onClick={onCta}
-                    disabled={!ready}
-                    className="shrink-0 bg-white text-black font-semibold px-5 py-3 rounded-xl hover:bg-white/90 transition flex items-center gap-1.5 disabled:bg-white/15 disabled:text-white/60 disabled:cursor-not-allowed text-sm"
-                  >
-                    {ready && !inCart && <ShoppingCart className="size-4" />}
-                    {ctaLabel}
-                    {ready && inCart && <ChevronRight className="size-4" />}
-                  </button>
+                  <div className="flex items-center gap-4">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] uppercase tracking-wider text-white/60 truncate">
+                        {summary && fixture
+                          ? `${booking.qty} × ${summary.product.name} · ${formatDayMonth(fixture.date)}`
+                          : "Parking from"}
+                      </p>
+                      <p className="text-2xl font-bold tabular-nums">
+                        {summary ? formatPrice(summary.subtotal) : formatPrice(LOWEST_PRICE)}
+                      </p>
+                      {summary && summary.fee > 0 && (
+                        <p className="text-[11px] text-white/60">
+                          + {formatPrice(summary.fee)} booking fee
+                        </p>
+                      )}
+                    </div>
+                    {chosen && (
+                      <QtyStepper qty={booking.qty} onQty={setQty} noun={qtyNoun} tone="dark" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={onCta}
+                      disabled={!ready}
+                      className="shrink-0 bg-white text-black font-semibold px-5 py-3 rounded-xl hover:bg-white/90 transition flex items-center gap-1.5 disabled:bg-white/15 disabled:text-white/60 disabled:cursor-not-allowed text-sm"
+                    >
+                      {ready && !inCart && <ShoppingCart className="size-4" />}
+                      {ctaLabel}
+                      {ready && inCart && <ChevronRight className="size-4" />}
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -478,27 +518,39 @@ export function EventPage({ event }: { event: Event }) {
 
       {/* Mobile / tablet sticky CTA */}
       <div className="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t border-border px-4 py-3 z-40 shadow-2xl">
+        {SHOW_ARRIVAL_SLOTS && chosen && summary && (
+          <div className="pb-3 mb-3 border-b border-border">
+            <ArrivalSlotPicker
+              tone="light"
+              productId={summary.product.id}
+              fixtureId={booking.fixtureId}
+              qty={booking.qty}
+              value={booking.slot}
+              onPick={setSlot}
+            />
+          </div>
+        )}
         <div className="flex items-center justify-between gap-2.5">
           {/* The price block gives way first: long car park names truncate, the button never wraps. */}
-          <div className={`${ready ? "min-w-[4.75rem] flex-1" : "shrink-0"}`}>
+          <div className={`${chosen ? "min-w-[4.75rem] flex-1" : "shrink-0"}`}>
             <p className="truncate text-[10px] uppercase font-medium text-muted-foreground tracking-wider">
               {summary ? productLabel(summary.product) : "Parking from"}
             </p>
             <p className="text-xl font-bold text-accent-blue tabular-nums whitespace-nowrap">
-              {summary ? formatPrice(summary.subtotal) : formatPrice(15)}
+              {summary ? formatPrice(summary.subtotal) : formatPrice(LOWEST_PRICE)}
             </p>
           </div>
-          {ready && <QtyStepper qty={booking.qty} onQty={setQty} noun={qtyNoun} tone="light" />}
+          {chosen && <QtyStepper qty={booking.qty} onQty={setQty} noun={qtyNoun} tone="light" />}
           <button
             type="button"
             onClick={onCta}
             disabled={!ready}
-            className={`${ready ? "shrink-0 whitespace-nowrap px-3 min-[360px]:px-4" : "flex-1 min-w-0 px-3 text-center leading-tight"} min-h-12 bg-accent-blue text-white font-semibold py-2.5 rounded-xl disabled:opacity-40 flex items-center justify-center gap-1.5 text-sm`}
+            className={`${chosen ? "shrink-0 whitespace-nowrap px-3 min-[360px]:px-4" : "flex-1 min-w-0 px-3 text-center leading-tight"} min-h-12 bg-accent-blue text-white font-semibold py-2.5 rounded-xl disabled:opacity-40 flex items-center justify-center gap-1.5 text-sm`}
           >
             {ready && !inCart && (
               <ShoppingCart className="hidden min-[360px]:block size-4 shrink-0" />
             )}
-            {ready && inCart ? "Checkout" : ctaLabel}
+            {ready && inCart ? "Checkout" : chosen && !ready ? "Pick a time" : ctaLabel}
             {ready && inCart && <ChevronRight className="size-4 shrink-0" />}
           </button>
         </div>

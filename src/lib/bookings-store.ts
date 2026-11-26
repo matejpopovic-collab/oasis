@@ -1,4 +1,5 @@
 import { event, parkingProducts, type DirectionId } from "@/lib/tickets-data";
+import type { SlotId } from "@/lib/arrival-slots";
 
 /** A completed booking, kept in this browser so Manage booking can find it (prototype only). */
 export type SavedBooking = {
@@ -10,6 +11,7 @@ export type SavedBooking = {
   productId: string;
   direction?: DirectionId;
   qty: number;
+  slot?: SlotId;
   reg: string;
   total: number;
   cancelRequested?: boolean;
@@ -29,6 +31,7 @@ export const SAMPLE_BOOKING: SavedBooking = {
   productId: sampleProduct.id,
   direction: "north",
   qty: 1,
+  slot: "morning",
   reg: "LV26 KXT",
   total: sampleProduct.price + 1.5,
   sample: true,

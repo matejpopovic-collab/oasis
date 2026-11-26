@@ -289,8 +289,41 @@ const outline = (id: string, fallback: [number, number]) =>
 /** Non-bookable on-site areas drawn on the map for orientation: event site, campsite, campsite parking. */
 export const onsiteContext = onsiteOutlines.context;
 
-/** Price for every Stevenage zone car park (placeholder). */
-const ZONE_PRICE = 15;
+/**
+ * Price per car (incl. VAT) for each Stevenage car park, by code.
+ * Source: LandHire Commercial Dashboard V2, column I "Customer Price / Space / Day".
+ */
+const ZONE_PRICES: Record<string, number> = {
+  B1: 35, // IET
+  B2: 35, // Viavi
+  B3: 35, // Hertfordshire Development Centre (HCC in the sheet)
+  B4: 35, // Kings Court
+  B5: 35, // Q3 Building / Caxton Way
+  B6: 30, // Southgate Car Park Longstay
+  B7: 35, // St Georges Multi-storey
+  B8: 35, // MBDA Innovation Gateway
+  B9: 35, // Business & Technology Centre
+  B10: 25, // Brooms Barns Primary School
+  B11: 35, // Stevenage - Railway North
+  B12: 35, // Westgate Multi-storey
+  B13: 35, // Fujitsu STE04
+  B14: 35, // Meadway Playing Fields (& Car Park)
+  B15: 35, // Primett Road North & South
+  B16: 25, // Fairlands Primary School
+  PU1: 35, // Fairlands Valley Car Park (assumed)
+  PU2: 35, // Fairlands Valley Car Park (assumed)
+  P1: 50, // Catapult
+  P2: 40, // Stevenage Football Club
+  P3: 40, // Stevenage FC Performance Centre
+  P4: 25, // Barnwell Middle School
+  P5: 20, // Shephalbury Park Primary School
+  P6: 25, // Barnwell Upper School
+  P7: 25, // Longmeadow Primary School
+  P8: 50, // Catalyst
+};
+
+/** Fallback for a Stevenage car park missing from ZONE_PRICES. */
+const ZONE_PRICE = 35;
 
 const onsiteProducts: ParkingProduct[] = [
   {
@@ -443,7 +476,7 @@ const zoneProducts: ParkingProduct[] = stevenageCarParks.map((c) => ({
   arrive: ZONE_ARRIVE[c.zone].south,
   depart: ZONE_DEPART[c.zone],
   capacity: c.spaces,
-  price: ZONE_PRICE,
+  price: ZONE_PRICES[c.code] ?? ZONE_PRICE,
   unit: "per car",
   centre: c.centre,
   polygons: c.polygons,
@@ -597,9 +630,7 @@ export const formatDate = (iso: string) =>
 export const formatDayMonth = (iso: string) =>
   new Date(iso).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 
-export const formatPrice = (n: number) =>
-  n === 0
-    ? "Free"
-    : new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" }).format(n);
+// Prices not confirmed yet: every price on the site shows "£- TBC".
+export const formatPrice = (_n: number) => "£- TBC";
 
 export const BOOKING_FEE = 1.5;

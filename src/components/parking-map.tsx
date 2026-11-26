@@ -41,6 +41,8 @@ import {
   codeNumber,
 } from "@/lib/tickets-data";
 import { ParkCode } from "@/components/park-code";
+import { ArrivalSlotPicker } from "@/components/arrival-slot-picker";
+import type { SlotId } from "@/lib/arrival-slots";
 
 type Props = {
   selectedId: string | null;
@@ -59,11 +61,16 @@ type Props = {
   /** "Add to cart" from full screen: adds the selection without leaving the map. */
   onAddToCart?: () => void;
   /** What's in the cart (one car park per booking), to swap Add to cart for the next step. */
-  cart?: { productId: string; qty: number } | null;
+  cart?: { productId: string; qty: number; slot?: SlotId | null } | null;
+  /** Arrival time slot, picked in the full screen panel before adding to the cart. */
+  slot?: SlotId | null;
+  onSlot?: (slot: SlotId) => void;
   /** After adding: go to checkout, or to the step still missing. Called after full screen closes. */
   onNext?: () => void;
   /** Label for that button, e.g. "Continue to checkout" or "Next: pick a show date". */
   nextLabel?: string;
+  /** Shown at the top of the full screen panel: the night and direction questions. */
+  trip?: React.ReactNode;
   className?: string;
 };
 
@@ -128,8 +135,11 @@ export function ParkingMap({
   maxQty = 4,
   onAddToCart,
   cart = null,
+  slot = null,
+  onSlot,
   onNext,
   nextLabel = "Continue to checkout",
+  trip,
   className = "",
 }: Props) {
   const el = useRef<HTMLDivElement>(null);
@@ -830,6 +840,9 @@ export function ParkingMap({
           maxQty={maxQty}
           onAddToCart={onAddToCart}
           cart={cart}
+          slot={slot}
+          onSlot={onSlot}
+          trip={trip}
           nextLabel={nextLabel}
           onNext={
             onNext
@@ -876,14 +889,20 @@ function BrowsePanel({
   maxQty,
   onAddToCart,
   cart,
+  slot,
+  onSlot,
+  trip,
   onNext,
   nextLabel,
   phone,
   onHeight,
 }: {
+  trip?: React.ReactNode;
   phone: boolean;
   onHeight: (px: number) => void;
-  cart: { productId: string; qty: number } | null;
+  cart: { productId: string; qty: number; slot?: SlotId | null } | null;
+  slot: SlotId | null;
+  onSlot?: (slot: SlotId) => void;
   onNext?: () => void;
   nextLabel: string;
   qty: number;
@@ -913,7 +932,14 @@ function BrowsePanel({
     )
     .map(({ p }) => p);
   const selected = selectedId ? parkingProducts.find((p) => p.id === selectedId) : undefined;
-  const inCart = !!selected && !!cart && cart.productId === selected.id && cart.qty === qty;
+  const inCart =
+    !!selected &&
+    !!cart &&
+    cart.productId === selected.id &&
+    cart.qty === qty &&
+    (!onSlot || cart.slot === slot);
+  /** The arrival time is picked here too, so the cart is never short of one. */
+  const needsSlot = !!onSlot && !slot;
 
   // Bring the selected car park into view in the list (e.g. after picking it on the map).
   const listEl = useRef<HTMLUListElement>(null);
@@ -1057,6 +1083,7 @@ function BrowsePanel({
       </div>
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
         <div className="px-4 pt-1 pb-3 md:pt-0 border-b border-border">
+          {trip && <div className="mt-1.5 md:mt-2.5 mb-3">{trip}</div>}
           <div
             className="-mx-4 px-4 mt-1.5 md:mt-2.5 flex flex-nowrap md:flex-wrap gap-1.5 overflow-x-auto md:overflow-visible [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             role="tablist"
@@ -1242,6 +1269,19 @@ function BrowsePanel({
             </div>
           </>
         )}
+        {selected && onSlot && fixtureId && (
+          <div className="rounded-xl bg-white border border-slate-200 shadow-sm p-3">
+            <ArrivalSlotPicker
+              tone="light"
+              columns={2}
+              productId={selected.id}
+              fixtureId={fixtureId}
+              qty={qty}
+              value={slot}
+              onPick={onSlot}
+            />
+          </div>
+        )}
         <div className="flex items-end gap-2.5">
           {selected && onQty && (
             <div
@@ -1294,10 +1334,18 @@ function BrowsePanel({
               <button
                 type="button"
                 onClick={onAddToCart}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-foreground text-background text-sm font-semibold py-3 md:py-2.5 cursor-pointer hover:opacity-90"
+                disabled={needsSlot}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-foreground text-background text-sm font-semibold py-3 md:py-2.5 cursor-pointer hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                <ShoppingCart className="size-4" />
-                {cartDiffers ? "Update cart" : "Add to cart"} · {formatPrice(selected.price * qty)}
+                {needsSlot ? (
+                  "Choose an arrival time"
+                ) : (
+                  <>
+                    <ShoppingCart className="size-4" />
+                    {cartDiffers ? "Update cart" : "Add to cart"} ·{" "}
+                    {formatPrice(selected.price * qty)}
+                  </>
+                )}
               </button>
             ) : (
               <button

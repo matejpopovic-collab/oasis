@@ -11,6 +11,7 @@ import {
   type TravelRoute,
 } from "@/lib/tickets-data";
 import type { BookingState } from "@/components/booking-panel";
+import type { SlotId } from "@/lib/arrival-slots";
 
 export type BookingSummary = {
   product: Product;
@@ -54,6 +55,8 @@ export type CartLine = {
   productId: string;
   qty: number;
   badge: boolean;
+  /** Arrival time slot. Null if the car park was added from the map before a time was picked. */
+  slot: SlotId | null;
 };
 
 /** A cart line as it travels in the checkout URL. */
@@ -63,6 +66,7 @@ export type CheckoutItem = {
   product: string;
   qty: number;
   badge?: boolean;
+  slot?: SlotId;
 };
 
 /** Same car park on the same night is one line; anything else is a separate line. */
@@ -80,6 +84,7 @@ export function cartToSearch(lines: CartLine[]): CheckoutSearch {
               product: l.productId,
               qty: l.qty,
               badge: l.badge || undefined,
+              slot: l.slot ?? undefined,
             },
           ]
         : [],

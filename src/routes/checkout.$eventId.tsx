@@ -40,6 +40,7 @@ import {
 import { saveBooking, prettyPlate } from "@/lib/bookings-store";
 import { checkForm, useUserInvalidAria } from "@/lib/form-a11y";
 import { scrollBehavior } from "@/lib/motion";
+import { getSlot, SLOT_IDS, type SlotId } from "@/lib/arrival-slots";
 
 const DIRS: DirectionId[] = ["north", "south", "west", "east"];
 const clampQty = (v: unknown) => Math.min(4, Math.max(1, Number(v) || 1));
@@ -60,6 +61,7 @@ function parseItems(v: unknown): CheckoutItem[] | undefined {
         product: o.product,
         qty: clampQty(o.qty),
         badge: o.badge === true ? true : undefined,
+        slot: SLOT_IDS.includes(o.slot as SlotId) ? (o.slot as SlotId) : undefined,
       },
     ];
   });
@@ -160,6 +162,7 @@ function CheckoutPage() {
         productId: l.item.product,
         direction: l.item.direction,
         qty: l.item.qty,
+        slot: l.item.slot,
         reg: reg ? prettyPlate(reg) : "",
         total: l.summary.subtotal + (i === 0 ? totals.fee : 0),
       });
@@ -263,7 +266,10 @@ function CheckoutPage() {
                 </div>
                 <div className="p-4 grid grid-cols-2 gap-3 text-sm bg-white">
                   <PassFact label="Show date" value={formatDate(fixture.date)} />
-                  <PassFact label="Opens" value={`${fixture.carParksOpen} (TBC)`} />
+                  <PassFact
+                    label="Arrive"
+                    value={getSlot(item.slot)?.label ?? `From ${fixture.carParksOpen} (TBC)`}
+                  />
                   <PassFact label="Entry" value={summary.gate} />
                   <PassFact label="Vehicle" value={reg ? reg.toUpperCase() : "-"} />
                 </div>
@@ -691,8 +697,14 @@ function OrderSummary({
               </div>
               <p className="flex items-center gap-2 text-xs text-muted-foreground">
                 <CalendarDays className="size-3.5 shrink-0 text-foreground/50" />
-                {formatDate(fixture.date)} · opens {fixture.carParksOpen} (TBC)
+                {formatDate(fixture.date)}
               </p>
+              {getSlot(item.slot) && (
+                <p className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                  <Clock className="size-3.5 shrink-0 text-foreground/50" />
+                  Arrive {getSlot(item.slot)?.label}
+                </p>
+              )}
               {item.direction && (
                 <p className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Compass className="size-3.5 shrink-0 text-foreground/50" />
@@ -726,7 +738,7 @@ function OrderSummary({
         <div className="p-5">
           <div className="space-y-2 text-sm">
             <Row label="Subtotal" value={formatPrice(totals.subtotal)} />
-            <Row label="Booking fee" value={totals.fee ? formatPrice(totals.fee) : "£0.00"} muted />
+            <Row label="Booking fee" value={formatPrice(totals.fee)} muted />
             <div className="pt-3 mt-2 border-t border-border flex items-baseline justify-between font-bold">
               <span>Total</span>
               <span className="text-lg tabular-nums">{formatPrice(totals.total)}</span>

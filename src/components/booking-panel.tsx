@@ -41,6 +41,7 @@ import {
   codeNumber,
 } from "@/lib/tickets-data";
 import { ParkCode } from "@/components/park-code";
+import type { SlotId } from "@/lib/arrival-slots";
 import { scrollBehavior } from "@/lib/motion";
 
 export type Vehicle = "car" | "campervan";
@@ -56,6 +57,8 @@ export type BookingState = {
   blueBadge: boolean;
   productId: string | null;
   qty: number;
+  /** Arrival time slot. Picked in the total bar once a car park is chosen (limits are per car park). */
+  slot: SlotId | null;
   /** Where the customer said they're travelling from (postcode / town / GPS). */
   origin: Origin | null;
 };
@@ -68,6 +71,7 @@ export const initialBooking: BookingState = {
   blueBadge: false,
   productId: null,
   qty: 1,
+  slot: null,
   origin: null,
 };
 
@@ -85,6 +89,8 @@ export function pickProduct(state: BookingState, productId: string): BookingStat
     ...state,
     productId,
     qty: Math.max(1, state.qty),
+    // Slot limits are per car park, so a different car park means choosing the time again.
+    slot: productId === state.productId ? state.slot : null,
     vehicle: p.id === CAMPERVAN_ID ? "campervan" : "car",
     parkingType: p.area === "onsite" ? "onsite" : "walk",
     // Blue Badge holders have one car park; picking any other one means parking without it.
@@ -95,8 +101,17 @@ export function pickProduct(state: BookingState, productId: string): BookingStat
 /** Change the show night, dropping a car park that isn't on sale that night. */
 function withFixture(state: BookingState, fixtureId: string): BookingState {
   const p = state.productId ? getProduct(state.productId) : undefined;
-  if (!p || availableOn(p, fixtureId)) return { ...state, fixtureId };
-  return { ...state, fixtureId, productId: null, parkingType: null, vehicle: "car", qty: 1 };
+  // Slot availability is per night, so a new night means choosing the time again.
+  if (!p || availableOn(p, fixtureId)) return { ...state, fixtureId, slot: null };
+  return {
+    ...state,
+    fixtureId,
+    productId: null,
+    parkingType: null,
+    vehicle: "car",
+    qty: 1,
+    slot: null,
+  };
 }
 
 type Props = {
@@ -286,6 +301,155 @@ export function BookingPanel({ fixtures, state, onChange, onDirectionPick, onSho
   );
 }
 
+/**
+ * Night and direction for the full-screen map panel: the first two booking steps in compact form,
+ * so a car park can be booked without leaving the map. Answered questions fold to a summary row.
+ */
+export function TripPicker({
+  fixtures,
+  state,
+  onChange,
+}: {
+  fixtures: Fixture[];
+  state: BookingState;
+  onChange: (next: BookingState) => void;
+}) {
+  const [editing, setEditing] = useState<"night" | "from" | null>(null);
+  const fixture = fixtures.find((f) => f.id === state.fixtureId);
+  const direction = directions.find((d) => d.id === state.direction);
+  const showNight = !fixture || editing === "night";
+  const showFrom = !!fixture && (!direction || editing === "from");
+
+  const row = (n: number, label: string, value: string, onEdit: () => void) => (
+    <div className="flex items-center gap-2.5 rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
+      <span className="size-5 rounded-full bg-success text-white grid place-items-center shrink-0">
+        <Check className="size-3" strokeWidth={3} aria-label={`Step ${n} done`} />
+      </span>
+      <span className="min-w-0 flex-1 text-xs">
+        <span className="text-muted-foreground">{label} </span>
+        <span className="font-semibold truncate">{value}</span>
+      </span>
+      <button
+        type="button"
+        onClick={onEdit}
+        className="text-xs font-semibold text-accent-blue hover:underline cursor-pointer"
+      >
+        Change
+      </button>
+    </div>
+  );
+  const heading = (n: number, title: string) => (
+    <p className="flex items-center gap-2 text-xs font-semibold mb-1.5">
+      <span className="size-5 rounded-full bg-foreground text-background grid place-items-center text-[10px] font-bold">
+        {n}
+      </span>
+      {title}
+    </p>
+  );
+
+  return (
+    <div data-no-drag className="space-y-2">
+      {showNight ? (
+        <div>
+          {heading(1, "Which night are you attending?")}
+          <div className="grid grid-cols-3 gap-1.5">
+            {fixtures.map((f) => {
+              const active = state.fixtureId === f.id;
+              const soldOut = f.status === "sold-out";
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  disabled={soldOut}
+                  aria-pressed={active}
+                  onClick={() => {
+                    onChange(withFixture(state, f.id));
+                    setEditing(null);
+                  }}
+                  className={`text-left rounded-lg border px-2 py-1.5 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
+                    active
+                      ? "border-accent-blue bg-accent-blue/5 ring-2 ring-accent-blue/20"
+                      : "bg-white border-border hover:border-foreground/30"
+                  }`}
+                >
+                  <span className="block text-xs font-semibold">{formatDayMonth(f.date)}</span>
+                  <span
+                    className={`block text-[10px] font-medium ${
+                      f.status === "selling-fast"
+                        ? "text-warning"
+                        : soldOut
+                          ? "text-danger"
+                          : "text-success"
+                    }`}
+                  >
+                    {f.status === "selling-fast"
+                      ? "Selling fast"
+                      : soldOut
+                        ? "Sold out"
+                        : "Available"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        row(1, "Night", formatDayMonth(fixture!.date), () => setEditing("night"))
+      )}
+
+      {showFrom ? (
+        <div>
+          {heading(2, "Where are you travelling from?")}
+          <OriginLookup
+            origin={state.origin}
+            onFound={(origin) => {
+              onChange({ ...state, origin, direction: origin.direction });
+              setEditing(null);
+            }}
+            onClear={() => onChange({ ...state, origin: null })}
+          />
+          <div className="grid grid-cols-2 gap-1.5 mt-2">
+            {directions.map((d) => {
+              const active = state.direction === d.id;
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    onChange({ ...state, direction: d.id });
+                    setEditing(null);
+                  }}
+                  className={`text-left rounded-lg border px-2 py-1.5 transition-all cursor-pointer ${
+                    active
+                      ? "border-accent-blue bg-accent-blue/5 ring-2 ring-accent-blue/20"
+                      : "bg-white border-border hover:border-foreground/30"
+                  }`}
+                >
+                  <span className="block text-xs font-semibold">{d.label}</span>
+                  <span className="block text-[10px] text-muted-foreground truncate">
+                    {d.roads}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        direction &&
+        row(
+          2,
+          "From",
+          state.origin
+            ? `${state.origin.label} · ${direction.label.toLowerCase()}`
+            : direction.label.replace("From the ", "the "),
+          () => setEditing("from"),
+        )
+      )}
+    </div>
+  );
+}
+
 /** How many Stevenage car parks to list before "Show all". */
 const SHORT_LIST = 5;
 
@@ -365,7 +529,6 @@ function ParkingOptions({
   const walkOthers = otherZones.map((z) => ({ zone: z, products: sortZone(z) }));
 
   const onsiteFrom = Math.min(...onsiteCars.map((p) => p.price));
-  const onsiteVaries = new Set(onsiteCars.map((p) => p.price)).size > 1;
   const walkFrom = Math.min(
     ...[walkZone, ...walkOthers.map((o) => o.products)].flat().map((p) => p.price),
   );
@@ -494,7 +657,7 @@ function ParkingOptions({
                 onClick={() => setType("onsite")}
                 title="On-site"
                 where="Knebworth Park"
-                price={`${onsiteVaries ? "from " : ""}${formatPrice(onsiteFrom)}`}
+                price={formatPrice(onsiteFrom)}
                 walk="Short walk to the arena"
                 tag="Shortest walk"
               />
@@ -503,7 +666,7 @@ function ParkingOptions({
                 onClick={() => setType("walk")}
                 title="Park & Walk"
                 where={`Stevenage · ${areas[zone].name}`}
-                price={`from ${formatPrice(walkFrom)}`}
+                price={formatPrice(walkFrom)}
                 walk={walkRange}
                 tag="Lowest price"
               />
