@@ -38,6 +38,7 @@ import {
   type BookingSummary,
 } from "@/lib/booking";
 import { saveBooking, prettyPlate } from "@/lib/bookings-store";
+import { RouteQr } from "@/components/route-qr";
 import { checkForm, useUserInvalidAria } from "@/lib/form-a11y";
 import { scrollBehavior } from "@/lib/motion";
 import { getSlot, SLOT_IDS, type SlotId } from "@/lib/arrival-slots";
@@ -107,6 +108,7 @@ function CheckoutPage() {
   const [confirmEmail, setConfirmEmail] = useState("");
   const [reg, setReg] = useState("");
   const [firstName, setFirstName] = useState("");
+  const [postcode, setPostcode] = useState("");
   const [orderRef] = useState(() => `OK27-${Math.floor(100000 + Math.random() * 900000)}`);
 
   const [secondsLeft, setSecondsLeft] = useState(10 * 60);
@@ -161,6 +163,7 @@ function CheckoutPage() {
         fixtureId: l.fixture.id,
         productId: l.item.product,
         direction: l.item.direction,
+        postcode: postcode || undefined,
         qty: l.item.qty,
         slot: l.item.slot,
         reg: reg ? prettyPlate(reg) : "",
@@ -282,6 +285,12 @@ function CheckoutPage() {
                   </p>
                   <p className="text-muted-foreground text-xs leading-relaxed">{summary.arrive}</p>
                 </div>
+                <RouteQr
+                  productId={summary.product.id}
+                  direction={item.direction}
+                  bookingRef={i === 0 ? orderRef : `${orderRef}-${i + 1}`}
+                  postcode={postcode}
+                />
                 <div className="flex items-center justify-between gap-3 border-t border-border bg-white px-4 py-2.5 text-sm">
                   <span className="text-muted-foreground">
                     {item.qty} {item.qty === 1 ? "pass" : "passes"} ·{" "}
@@ -353,6 +362,9 @@ function CheckoutPage() {
   const submitDetails = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!checkForm(e.currentTarget)) return;
+    // Kept with the booking so the route page can start from home if GPS is off.
+    const pc = new FormData(e.currentTarget).get("postcode");
+    setPostcode(typeof pc === "string" ? pc.trim().toUpperCase().replace(/\s+/g, " ") : "");
     if (free) setDone(true);
     else setStep(2);
   };

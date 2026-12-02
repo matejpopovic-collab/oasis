@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
+import { RouteQr } from "@/components/route-qr";
 import { formatDate, formatPrice, productLabel } from "@/lib/tickets-data";
 import { summarise, fixtureFor } from "@/lib/booking";
 import {
@@ -329,6 +330,12 @@ function Found({
           </p>
           <p className="text-muted-foreground text-xs leading-relaxed">{summary.arrive}</p>
         </div>
+        <RouteQr
+          productId={b.productId}
+          direction={b.direction}
+          bookingRef={b.ref}
+          postcode={b.postcode}
+        />
         <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-2.5 text-sm">
           <span className="text-muted-foreground">
             {b.qty} {passWord} · {b.ref}

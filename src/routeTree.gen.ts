@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ManageRouteImport } from './routes/manage'
 import { Route as CheckoutEventIdRouteImport } from './routes/checkout.$eventId'
 import { Route as EventsEventIdRouteImport } from './routes/events.$eventId'
+import { Route as RouteProductIdRouteImport } from './routes/route.$productId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -34,18 +35,25 @@ const EventsEventIdRoute = EventsEventIdRouteImport.update({
   path: '/events/$eventId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RouteProductIdRoute = RouteProductIdRouteImport.update({
+  id: '/route/$productId',
+  path: '/route/$productId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/manage': typeof ManageRoute
   '/checkout/$eventId': typeof CheckoutEventIdRoute
   '/events/$eventId': typeof EventsEventIdRoute
+  '/route/$productId': typeof RouteProductIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/manage': typeof ManageRoute
   '/checkout/$eventId': typeof CheckoutEventIdRoute
   '/events/$eventId': typeof EventsEventIdRoute
+  '/route/$productId': typeof RouteProductIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -53,13 +61,30 @@ export interface FileRoutesById {
   '/manage': typeof ManageRoute
   '/checkout/$eventId': typeof CheckoutEventIdRoute
   '/events/$eventId': typeof EventsEventIdRoute
+  '/route/$productId': typeof RouteProductIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/manage' | '/checkout/$eventId' | '/events/$eventId'
+  fullPaths:
+    | '/'
+    | '/manage'
+    | '/checkout/$eventId'
+    | '/events/$eventId'
+    | '/route/$productId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/manage' | '/checkout/$eventId' | '/events/$eventId'
-  id: '__root__' | '/' | '/manage' | '/checkout/$eventId' | '/events/$eventId'
+  to:
+    | '/'
+    | '/manage'
+    | '/checkout/$eventId'
+    | '/events/$eventId'
+    | '/route/$productId'
+  id:
+    | '__root__'
+    | '/'
+    | '/manage'
+    | '/checkout/$eventId'
+    | '/events/$eventId'
+    | '/route/$productId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -67,6 +92,7 @@ export interface RootRouteChildren {
   ManageRoute: typeof ManageRoute
   CheckoutEventIdRoute: typeof CheckoutEventIdRoute
   EventsEventIdRoute: typeof EventsEventIdRoute
+  RouteProductIdRoute: typeof RouteProductIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -99,6 +125,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EventsEventIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/route/$productId': {
+      id: '/route/$productId'
+      path: '/route/$productId'
+      fullPath: '/route/$productId'
+      preLoaderRoute: typeof RouteProductIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -107,6 +140,7 @@ const rootRouteChildren: RootRouteChildren = {
   ManageRoute: ManageRoute,
   CheckoutEventIdRoute: CheckoutEventIdRoute,
   EventsEventIdRoute: EventsEventIdRoute,
+  RouteProductIdRoute: RouteProductIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

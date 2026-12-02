@@ -13,6 +13,9 @@ Stevenage car park, forced through the junctions/roads the arrival directions de
 import json, math, re, sys, time, urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from guidance import clip_index, steps_for, write as write_guidance  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 CAR_PARKS_TS = ROOT / "src" / "lib" / "stevenage-car-parks.ts"
 OUT = ROOT / "src" / "lib" / "approach-routes.json"
@@ -104,7 +107,7 @@ def route(points):
                         name = s.get("ref") or s.get("name")
                         if name and s["distance"] > 300 and (not refs or refs[-1] != name):
                             refs.append(name)
-                return [(c[1], c[0]) for c in rt["geometry"]["coordinates"]], refs
+                return [(c[1], c[0]) for c in rt["geometry"]["coordinates"]], refs, rt
         except Exception as e:  # network hiccup: retry
             err = e
         time.sleep(1.5 * (attempt + 1))
@@ -124,7 +127,7 @@ src = CAR_PARKS_TS.read_text()
 car_parks = [
     {"id": m.group(1), "zone": m.group(2), "centre": (float(m.group(3)), float(m.group(4)))}
     for m in re.finditer(
-        r'id: "([^"]+)",\s*name: "[^"]*",\s*zone: "(blue|purple|pink)",\s*centre: \[\s*([\d.-]+),\s*([\d.-]+)\s*\]',
+        r'id: "([^"]+)",\s*(?:code: "[^"]*",\s*)?name: "[^"]*",\s*zone: "(blue|purple|pink)",\s*centre: \[\s*([\d.-]+),\s*([\d.-]+)\s*\]',
         src,
     )
 ]
@@ -140,13 +143,23 @@ def hub(zone):
 
 
 out = {"hubs": {z: hub(z) for z in ZONES}, "variants": {}}
+guidance = {}
 total = 0
 for key, v in VARIANTS.items():
     entry = {"label": v["label"], "routes": {}}
     for c in car_parks:
-        pts, refs = route([v["origin"], *VIA.get((key, c["zone"]), []), c["centre"]])
+        pts, refs, rt = route([v["origin"], *VIA.get((key, c["zone"]), []), c["centre"]])
         line = simplify(clip(pts))
         entry["routes"][c["id"]] = [[round(a, 5), round(b, 5)] for a, b in line]
+        ci = clip_index(pts, lambda p: km(p, STEVENAGE) <= CLIP_KM)
+        dist, steps = steps_for(pts, rt, ci, entry["routes"][c["id"]])
+        guidance.setdefault(c["id"], {})[key] = {
+            "line": entry["routes"][c["id"]],
+            "estate": [],
+            "join": None,
+            "total": dist,
+            "steps": steps,
+        }
         total += 1
         if c["id"] in out["hubs"].values():
             print(f"{key:10} -> {c['zone']:5} zone ({c['id']}): {' > '.join(refs)}")
@@ -161,4 +174,5 @@ for key, v in VARIANTS.items():
     out["variants"][key] = entry
 
 OUT.write_text(json.dumps(out, separators=(",", ":")))
+write_guidance(guidance)
 print(f"{total} routes -> {OUT.relative_to(ROOT)} ({OUT.stat().st_size // 1024} KB)")

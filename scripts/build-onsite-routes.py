@@ -19,6 +19,9 @@ placeholder centres in src/lib/tickets-data.ts for car parks not traced yet. Re-
 import json, math, re, sys, time, urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from guidance import clip_index, steps_for, write as write_guidance  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 DATA_TS = ROOT / "src" / "lib" / "tickets-data.ts"
 OUT = ROOT / "src" / "lib" / "onsite-routes.json"
@@ -130,7 +133,7 @@ def route(points):
                         name = s.get("ref") or s.get("name")
                         if name and s["distance"] > 300 and (not refs or refs[-1] != name):
                             refs.append(name)
-                return [(c[1], c[0]) for c in rt["geometry"]["coordinates"]], refs
+                return [(c[1], c[0]) for c in rt["geometry"]["coordinates"]], refs, rt
         except Exception as e:
             err = e
         time.sleep(1.5 * (attempt + 1))
@@ -161,6 +164,7 @@ for m in re.finditer(
 
 rnd = lambda pts: [[round(a, 5), round(b, 5)] for a, b in pts]
 out = {}
+guidance = {}
 for pid, signed in SIGNED.items():
     if pid not in centres:
         print(f"skip {pid}: not an on-site car park in tickets-data.ts")
@@ -170,7 +174,7 @@ for pid, signed in SIGNED.items():
         via = signed[d] if isinstance(signed, dict) else signed
         *ways, gate = via
         stops = [origin, *ways, gate if gate else end]
-        pts, refs = route(stops)
+        pts, refs, rt = route(stops)
         line = simplify(clip(pts))
         start = ways[0]
         # Where the signed route begins: the point on the line nearest that waypoint.
@@ -181,8 +185,18 @@ for pid, signed in SIGNED.items():
             "estate": rnd([line[-1], end]) if km(line[-1], end) > 0.03 else [],
             "join": None if joined_from_start else rnd([join])[0],
         }
+        ci = clip_index(pts, lambda p: km(p, VENUE) <= CLIP_KM)
+        dist, steps = steps_for(pts, rt, ci, out[pid][d]["road"], out[pid][d]["estate"])
+        guidance.setdefault(pid, {})[d] = {
+            "line": out[pid][d]["road"],
+            "estate": out[pid][d]["estate"],
+            "join": out[pid][d]["join"],
+            "total": dist,
+            "steps": steps,
+        }
         print(f"{pid:10} {d:5} {' > '.join(refs)}")
         time.sleep(0.3)
 
 OUT.write_text(json.dumps(out, separators=(",", ":")))
+write_guidance(guidance)
 print(f"-> {OUT.relative_to(ROOT)} ({OUT.stat().st_size // 1024} KB)")

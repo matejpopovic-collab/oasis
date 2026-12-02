@@ -10,6 +10,8 @@ export type SavedBooking = {
   fixtureId: string;
   productId: string;
   direction?: DirectionId;
+  /** Home postcode from checkout: the route page starts from here when GPS isn't available. */
+  postcode?: string;
   qty: number;
   slot?: SlotId;
   reg: string;
@@ -30,6 +32,7 @@ export const SAMPLE_BOOKING: SavedBooking = {
   fixtureId: event.fixtures[0].id,
   productId: sampleProduct.id,
   direction: "north",
+  postcode: "SG1 2AX",
   qty: 1,
   slot: "morning",
   reg: "LV26 KXT",

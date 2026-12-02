@@ -63,6 +63,19 @@ There are five zones: **Red** and **Green** on-site, and **Blue** (north and tow
 
 `scripts/kml-to-car-parks.py` (the old Google Earth import) is kept for reference but no longer used.
 
+### Route page (`/route/<car park id>?from=<direction>`)
+
+The pass QR code (confirmation page and Manage booking) opens a satnav-style page that shows
+only the approved route to that car park: live position, turn-by-turn directions with voice, a
+red warning with a line back to the route if the driver leaves it, and an "Open in Google Maps"
+button that hands off with stops along our route. It never asks a routing service for a new
+route, so it can't send anyone down a closed road.
+
+The lines and turn instructions come from the same two route scripts (step 4 above), which also
+write one file per car park to `src/lib/guidance/` via `scripts/guidance.py`. Re-run them whenever
+car parks or route waypoints change. `from` is `north`, `south`, `east`, `west`, or `west-south`
+(Stevenage zones only: west drivers coming round the south side).
+
 The approach lines on the map are traced along real roads by `build-approach-routes.py`, using the
 public OSRM router once and saving `src/lib/approach-routes.json`. The junctions each route is
 forced through are listed at the top of the script.

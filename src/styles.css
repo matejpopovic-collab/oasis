@@ -294,3 +294,27 @@
 .leaflet-container path.pm-dot {
   filter: drop-shadow(0 0 1.5px rgb(0 0 0 / 0.55)) drop-shadow(0 1px 3px rgb(0 0 0 / 0.35));
 }
+
+/* Route page (/route/<car park>) map labels */
+.rt-pin span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font: 700 12px/1.2 system-ui, sans-serif;
+  color: #fff;
+  background: #111827;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.3);
+}
+.rt-pin.rt-start span {
+  background: #16a34a;
+}
+.rt-pin.rt-me span {
+  background: #2563eb;
+}
+.rt-pin.rt-end span {
+  font-size: 14px;
+  padding: 4px 10px;
+}
