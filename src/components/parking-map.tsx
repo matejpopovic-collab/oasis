@@ -940,6 +940,23 @@ function BrowsePanel({
     (!onSlot || cart.slot === slot);
   /** The arrival time is picked here too, so the cart is never short of one. */
   const needsSlot = !!onSlot && !slot;
+  /** No show night yet: the CTA asks for one instead of sending the user back. */
+  const needsDay = !!selected && !fixtureId;
+  const tripEl = useRef<HTMLDivElement>(null);
+  const [nudgeDay, setNudgeDay] = useState(false);
+  useEffect(() => {
+    if (!nudgeDay) return;
+    const t = setTimeout(() => setNudgeDay(false), 1600);
+    return () => clearTimeout(t);
+  }, [nudgeDay]);
+  const pointToDay = () => {
+    const box = tripEl.current;
+    if (!box) return;
+    const smooth = !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    box.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "nearest" });
+    box.querySelector<HTMLElement>("button:not([disabled])")?.focus({ preventScroll: true });
+    setNudgeDay(true);
+  };
 
   // Bring the selected car park into view in the list (e.g. after picking it on the map).
   const listEl = useRef<HTMLUListElement>(null);
@@ -1083,7 +1100,14 @@ function BrowsePanel({
       </div>
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
         <div className="px-4 pt-1 pb-3 md:pt-0 border-b border-border">
-          {trip && <div className="mt-1.5 md:mt-2.5 mb-3">{trip}</div>}
+          {trip && (
+            <div
+              ref={tripEl}
+              className={`mt-1.5 md:mt-2.5 mb-3 rounded-xl transition-shadow ${nudgeDay ? "ring-2 ring-accent-blue ring-offset-4" : ""}`}
+            >
+              {trip}
+            </div>
+          )}
           <div
             className="-mx-4 px-4 mt-1.5 md:mt-2.5 flex flex-nowrap md:flex-wrap gap-1.5 overflow-x-auto md:overflow-visible [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             role="tablist"
@@ -1346,6 +1370,14 @@ function BrowsePanel({
                     {formatPrice(selected.price * qty)}
                   </>
                 )}
+              </button>
+            ) : needsDay && trip ? (
+              <button
+                type="button"
+                onClick={pointToDay}
+                className="w-full rounded-xl bg-foreground text-background text-sm font-semibold py-3 md:py-2.5 cursor-pointer hover:opacity-90"
+              >
+                Select the day
               </button>
             ) : (
               <button
