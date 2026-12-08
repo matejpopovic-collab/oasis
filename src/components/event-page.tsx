@@ -37,6 +37,7 @@ import {
   recommendedZones,
   routes,
   productLabel,
+  availableOn,
 } from "@/lib/tickets-data";
 import { summarise, cartToSearch, sameLine, fixtureFor, type CartLine } from "@/lib/booking";
 import { scrollBehavior } from "@/lib/motion";
@@ -69,7 +70,36 @@ export function EventPage({ event }: { event: Event }) {
         : null);
   const previewRoute =
     summary?.route.id ?? (focusArea && focusArea !== "onsite" ? areas[focusArea].route : null);
-  const pickOnMap = (productId: string) => setBooking((b) => pickProduct(b, productId));
+  /**
+   * Before a night is chosen the map is an overview: availability and price depend on the night,
+   * and the route on the direction. A click there only previews a car park; it is selected once a
+   * night is picked, if it is on sale that night.
+   */
+  const [mapPreview, setMapPreview] = useState<string | null>(null);
+  /** A previewed car park that turned out not to be on sale on the night picked. */
+  const [previewSoldOut, setPreviewSoldOut] = useState<string | null>(null);
+  const pickOnMap = (productId: string) => {
+    if (!booking.fixtureId) {
+      setMapPreview(productId);
+      return;
+    }
+    setMapPreview(null);
+    setPreviewSoldOut(null);
+    setBooking((b) => pickProduct(b, productId));
+  };
+  useEffect(() => {
+    if (!booking.fixtureId || !mapPreview) return;
+    const p = getProduct(mapPreview);
+    if (p && availableOn(p, booking.fixtureId)) {
+      setBooking((b) => (b.productId ? b : pickProduct(b, mapPreview)));
+    } else {
+      setPreviewSoldOut(mapPreview);
+    }
+    setMapPreview(null);
+  }, [booking.fixtureId, mapPreview]);
+  const previewProduct = mapPreview ? getProduct(mapPreview) : undefined;
+  const soldOutProduct =
+    previewSoldOut && !booking.productId ? getProduct(previewSoldOut) : undefined;
 
   // Phones: the map sits below the steps and stays hidden until the customer asks for it.
   const [mapOpen, setMapOpen] = useState(false);
@@ -272,12 +302,17 @@ export function EventPage({ event }: { event: Event }) {
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <div>
                     <h3 className="font-bold text-base flex items-center gap-2">
-                      <RouteIcon className="size-4 text-accent-blue" /> Choose your car park on the
-                      map
+                      <RouteIcon className="size-4 text-accent-blue" />{" "}
+                      {booking.fixtureId
+                        ? "Choose your car park on the map"
+                        : "Explore the car parks"}
                     </h3>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       {parkingProducts.length} car parks across Knebworth Park and three Stevenage
-                      zones. Click one to select it.
+                      zones.{" "}
+                      {booking.fixtureId
+                        ? "Click one to select it."
+                        : "Pick your night to see what's available."}
                     </p>
                   </div>
                   <button
@@ -304,7 +339,7 @@ export function EventPage({ event }: { event: Event }) {
                 </div>
                 <ParkingMap
                   className="h-[min(440px,60svh)] sm:h-[520px] lg:h-auto lg:flex-1 lg:min-h-[340px]"
-                  selectedId={booking.productId}
+                  selectedId={booking.productId ?? mapPreview}
                   focusArea={focusArea}
                   direction={booking.direction}
                   origin={booking.origin}
@@ -314,7 +349,7 @@ export function EventPage({ event }: { event: Event }) {
                   qty={booking.qty}
                   onQty={setQty}
                   maxQty={MAX_QTY}
-                  onAddToCart={addToCart}
+                  onAddToCart={booking.fixtureId ? addToCart : undefined}
                   cart={cartLine}
                   slot={booking.slot}
                   onSlot={SHOW_ARRIVAL_SLOTS ? setSlot : undefined}
@@ -377,11 +412,45 @@ export function EventPage({ event }: { event: Event }) {
                       />
                     </div>
                   </details>
+                ) : previewProduct ? (
+                  <div className="shrink-0 flex items-start gap-3 rounded-2xl border border-border bg-white px-4 py-3">
+                    <span
+                      className="mt-1 size-3 rounded-[4px] shrink-0"
+                      style={{ background: previewProduct.colour }}
+                      aria-hidden
+                    />
+                    <div className="min-w-0 text-sm" aria-live="polite">
+                      <p className="font-semibold truncate">
+                        {productLabel(previewProduct)} ·{" "}
+                        {previewProduct.area === "onsite"
+                          ? "On-site"
+                          : areas[previewProduct.area].name}
+                      </p>
+                      <p className="text-muted-foreground text-xs mt-0.5">
+                        Pick your night to check it&apos;s available and see the price. We&apos;ll
+                        keep it in mind.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setMapPreview(null)}
+                      className="ml-auto shrink-0 text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </div>
                 ) : (
-                  <p className="shrink-0 rounded-2xl border border-dashed border-border bg-white/60 px-4 py-3 text-sm text-muted-foreground">
-                    {booking.direction
-                      ? "Choose a car park to see your arrival, entry and exit directions."
-                      : "Tell us where you're travelling from and we'll highlight the zone on your route."}
+                  <p
+                    className="shrink-0 rounded-2xl border border-dashed border-border bg-white/60 px-4 py-3 text-sm text-muted-foreground"
+                    aria-live="polite"
+                  >
+                    {soldOutProduct && fixture
+                      ? `${productLabel(soldOutProduct)} isn't on sale on ${formatDayMonth(fixture.date)}. Choose another car park.`
+                      : !booking.fixtureId
+                        ? "Pick your night and where you're travelling from, and we'll recommend parking on your route."
+                        : booking.direction
+                          ? "Choose a car park to see your arrival, entry and exit directions."
+                          : "Tell us where you're travelling from and we'll highlight the zone on your route."}
                   </p>
                 )}
 
